@@ -39,7 +39,7 @@ describe('RegisterPage', () => {
     const medplum = new MockClient({ profile: null });
     await setup(medplum);
 
-    expect(screen.getByText('Register a new Provider account')).toBeInTheDocument();
+    expect(screen.getByText('Register a laboratory')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Register Account' })).toBeInTheDocument();
   });
 
@@ -49,7 +49,7 @@ describe('RegisterPage', () => {
     const medplum = new MockClient({ profile: DrAliceSmith });
     await setup(medplum);
 
-    expect(screen.getByText('Sign in to Provider')).toBeInTheDocument();
+    expect(screen.getByText('Sign in to CareMate Laboratory')).toBeInTheDocument();
   });
 
   test('Submit success', async () => {

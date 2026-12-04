@@ -1,0 +1,109 @@
+.caremate-logo {
+  display: block;
+  max-width: min(240px, 100%);
+  object-fit: contain;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  color: light-dark(var(--mantine-color-caremate-9), var(--mantine-color-gray-1));
+}
+
+body,
+.AppShell_main {
+  background:
+    radial-gradient(980px 520px at -6% -12%, rgba(31, 122, 238, 0.28), transparent 60%),
+    radial-gradient(760px 460px at 108% -6%, rgba(20, 184, 150, 0.24), transparent 55%),
+    linear-gradient(165deg, #e7f1fd 0%, #f7fbff 42%, #e5f6f2 100%);
+}
+
+[data-mantine-color-scheme='dark'] body,
+[data-mantine-color-scheme='dark'] .AppShell_main {
+  background:
+    radial-gradient(900px 480px at -8% -10%, rgba(31, 122, 238, 0.22), transparent 58%),
+    radial-gradient(720px 420px at 110% -8%, rgba(20, 184, 150, 0.12), transparent 52%),
+    linear-gradient(180deg, #0c1424 0%, #101826 100%);
+}
+
+.mantine-AppShell-navbar {
+  border-right: 1px solid light-dark(rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.06));
+  box-shadow: 10px 0 32px rgba(11, 58, 134, 0.06);
+}
+
+[data-mantine-color-scheme='light'] .mantine-AppShell-navbar {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88), rgba(244, 249, 255, 0.74));
+  backdrop-filter: blur(18px) saturate(1.35);
+}
+
+[data-mantine-color-scheme='dark'] .mantine-AppShell-navbar {
+  background: linear-gradient(180deg, rgba(18, 30, 50, 0.9), rgba(12, 20, 36, 0.82));
+  backdrop-filter: blur(18px) saturate(1.2);
+}
+
+.Navbar_link[data-active] {
+  background: linear-gradient(180deg, rgba(31, 122, 238, 0.16), rgba(20, 184, 150, 0.12));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  color: light-dark(var(--mantine-color-caremate-8), var(--mantine-color-caremate-2));
+}
+
+.mantine-Paper-root,
+.mantine-Card-root {
+  border-color: light-dark(rgba(21, 101, 216, 0.12), rgba(255, 255, 255, 0.08));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 14px 32px rgba(11, 58, 134, 0.07);
+}
+
+.mantine-Paper-root,
+.mantine-Card-root {
+  background:
+    linear-gradient(#ffffff, #f4f9ff) padding-box,
+    linear-gradient(120deg, rgba(31, 122, 238, 0.55), rgba(20, 184, 150, 0.45)) border-box;
+  border: 1px solid transparent;
+}
+
+[data-mantine-color-scheme='dark'] .mantine-Paper-root,
+[data-mantine-color-scheme='dark'] .mantine-Card-root {
+  background: linear-gradient(180deg, rgba(24, 36, 58, 0.94) 0%, rgba(16, 24, 40, 0.9) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 14px 32px rgba(0, 0, 0, 0.28);
+}
+
+.mantine-Button-root[data-variant='filled'] {
+  background-image: linear-gradient(180deg, #7cbcff 0%, #2f86f3 18%, #1565d8 55%, #0e4eae 100%);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    0 10px 22px rgba(21, 101, 216, 0.34);
+}
+
+[data-mantine-color-scheme='light'] .mantine-Button-root[data-variant='filled']:hover {
+  background-image: linear-gradient(180deg, #67b0ff 0%, #1f74e4 52%, #1565d8 100%);
+}
+
+[data-mantine-color-scheme='dark'] .mantine-Button-root[data-variant='filled'] {
+  background-image: linear-gradient(180deg, #4a98f2 0%, #1f7aee 55%, #1565d8 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 8px 18px rgba(0, 0, 0, 0.35);
+}
+
+.mantine-Input-input,
+.mantine-TextInput-input,
+.mantine-PasswordInput-input,
+.mantine-Select-input {
+  background: light-dark(rgba(255, 255, 255, 0.86), rgba(12, 20, 36, 0.55));
+  border-color: light-dark(rgba(21, 101, 216, 0.2), rgba(116, 179, 246, 0.28));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.mantine-Table-th {
+  font-weight: 650;
+  color: light-dark(var(--mantine-color-caremate-8), var(--mantine-color-caremate-2));
+}

@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: Copyright Orangebot, Inc. and Medplum contributors
 // SPDX-License-Identifier: Apache-2.0
 import { Alert, Title } from '@mantine/core';
-import { Document, Logo, RegisterForm, useMedplum } from '@medplum/react';
+import { Document, RegisterForm, useMedplum } from '@medplum/react';
 import { IconAlertCircle } from '@tabler/icons-react';
 import type { JSX } from 'react';
 import { useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
+import { CareMateLogo } from '../caremate/brand/CareMateLogo';
 
 export function RegisterPage(): JSX.Element | null {
   const medplum = useMedplum();
@@ -37,14 +38,13 @@ export function RegisterPage(): JSX.Element | null {
         // Otherwise we get caught in a React render loop
         window.location.href = '/';
       }}
-      googleClientId={import.meta.env.GOOGLE_CLIENT_ID}
       recaptchaSiteKey={import.meta.env.RECAPTCHA_SITE_KEY}
       login={searchParams.get('login') || undefined}
       onSignIn={() => navigate('/signin')?.catch(console.error)}
     >
-      <Logo size={32} />
+      <CareMateLogo height={48} />
       <Title order={3} py="lg">
-        Register a new Provider account
+        Register a laboratory
       </Title>
     </RegisterForm>
   );

@@ -30,7 +30,7 @@ describe('SignInPage', () => {
   });
 
   function expectSigninPageRendered(): void {
-    expect(screen.getByText('Sign in to Provider')).toBeInTheDocument();
+    expect(screen.getByText('Sign in to CareMate Laboratory')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument();
   }
 
@@ -89,7 +89,6 @@ describe('SignInPage', () => {
       fireEvent.click(submitButton);
     });
 
-    // After successful sign-in, user is redirected to /getstarted
-    expect(await screen.findByText('Get Started with Medplum Provider')).toBeInTheDocument();
+    expect(await screen.findByText('Laboratory today')).toBeInTheDocument();
   });
 });
