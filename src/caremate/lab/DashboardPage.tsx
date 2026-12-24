@@ -5,11 +5,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { normalizeErrorString } from '@medplum/core';
 import { loadSnapshot, type LabSnapshot } from './api';
+import { useLabAccess } from './LabAccess';
 import { choiceLabel, ORDER_STATES } from './model';
 import { LabError, LabLoading, LabPage } from './LabPage';
 
 export function DashboardPage(): JSX.Element {
   const medplum = useMedplum();
+  const access = useLabAccess();
   const [snapshot, setSnapshot] = useState<LabSnapshot>();
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(true);
@@ -33,6 +35,18 @@ export function DashboardPage(): JSX.Element {
   return (
     <LabPage title="Laboratory today">
       <LabError error={error} />
+      {access.unrestricted && (
+        <Text size="sm" mb="md">
+          Laboratory roles are not assigned on this account. The server still uses the project default access. An
+          administrator can assign roles under Administration.
+        </Text>
+      )}
+      {access.roles.length > 0 && !access.enforced && (
+        <Text size="sm" mb="md">
+          Roles are recorded for this account, but the server access policy has not been replaced yet. Save the roles
+          again under Administration.
+        </Text>
+      )}
       <LabLoading loading={loading && !snapshot}>
         {snapshot && (
           <Stack gap="lg">

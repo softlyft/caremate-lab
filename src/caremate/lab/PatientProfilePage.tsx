@@ -5,6 +5,7 @@ import { Loading, useMedplum } from '@medplum/react';
 import { type ChangeEvent, type JSX, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { draftFor, listPatientOrders, patientName, updatePatient } from './api';
+import { useLabAccess } from './LabAccess';
 import { LabError, LabPage } from './LabPage';
 import { choiceLabel, ORDER_STATES, orderFacts } from './model';
 import { emptyOnboardingDraft, type OnboardingDraft } from '../onboarding/patientDraft';
@@ -12,6 +13,7 @@ import { emptyOnboardingDraft, type OnboardingDraft } from '../onboarding/patien
 export function PatientProfilePage(): JSX.Element {
   const medplum = useMedplum();
   const navigate = useNavigate();
+  const access = useLabAccess();
   const { patientId = '' } = useParams();
   const [patient, setPatient] = useState<Patient>();
   const [draft, setDraft] = useState<OnboardingDraft>(emptyOnboardingDraft);
@@ -48,16 +50,19 @@ export function PatientProfilePage(): JSX.Element {
   const update =
     (field: keyof OnboardingDraft) =>
     (event: ChangeEvent<HTMLInputElement>): void => {
-      setDraft((current) => ({ ...current, [field]: event.currentTarget.value }));
+      const value = event.currentTarget.value;
+      setDraft((current) => ({ ...current, [field]: value }));
     };
 
   return (
     <LabPage
       title={patient ? patientName(patient) : 'Patient'}
       action={
-        <Button onClick={() => void navigate(`/lab/orders/new?patient=${patientId}`)} disabled={!patient}>
-          New order
-        </Button>
+        access.can('placeOrder') ? (
+          <Button onClick={() => void navigate(`/lab/orders/new?patient=${patientId}`)} disabled={!patient}>
+            New order
+          </Button>
+        ) : undefined
       }
     >
       <LabError error={error} />
@@ -109,11 +114,13 @@ export function PatientProfilePage(): JSX.Element {
                 <TextInput label="City" value={draft.city} onChange={update('city')} />
                 <TextInput label="State" value={draft.state} onChange={update('state')} />
               </Group>
-              <Group justify="flex-end">
-                <Button type="submit" loading={saving}>
-                  Save patient
-                </Button>
-              </Group>
+              {access.can('updatePatient') && (
+                <Group justify="flex-end">
+                  <Button type="submit" loading={saving}>
+                    Save patient
+                  </Button>
+                </Group>
+              )}
             </Stack>
           </form>
           <div>

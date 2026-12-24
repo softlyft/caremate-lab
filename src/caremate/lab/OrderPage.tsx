@@ -25,6 +25,7 @@ import {
   type FacilityProfile,
   type OrderWorkspace,
 } from './api';
+import { useLabAccess } from './LabAccess';
 import { LabError, LabPage } from './LabPage';
 import {
   choiceLabel,
@@ -48,6 +49,7 @@ import {
 export function OrderPage(): JSX.Element {
   const medplum = useMedplum();
   const profile = useMedplumProfile();
+  const access = useLabAccess();
   const navigate = useNavigate();
   const { orderId = '' } = useParams();
   const [workspace, setWorkspace] = useState<OrderWorkspace>();
@@ -81,6 +83,7 @@ export function OrderPage(): JSX.Element {
   const actor = actorReference(profile);
   const facts = workspace ? orderFacts(workspace.order) : undefined;
   const money = orderBalance(workspace?.invoice);
+  const open = facts?.status !== 'cancelled';
 
   return (
     <LabPage title={facts?.number ?? 'Order'}>
@@ -97,7 +100,7 @@ export function OrderPage(): JSX.Element {
             </Text>
             {facts.referral && <Text size="sm">Referral: {facts.referral}</Text>}
             {workspace.order.note?.[0]?.text && <Text size="sm">Note: {workspace.order.note[0].text}</Text>}
-            {facts.status !== 'cancelled' && facts.status !== 'completed' && (
+            {open && facts.status !== 'completed' && access.can('cancelOrder') && (
               <Group>
                 <Button
                   color="red"
@@ -115,6 +118,11 @@ export function OrderPage(): JSX.Element {
                   Cancel order
                 </Button>
               </Group>
+            )}
+            {!open && (
+              <Text size="sm" c="dimmed">
+                This order is cancelled. Collection, results, and payments stay closed.
+              </Text>
             )}
           </Stack>
 
@@ -155,6 +163,8 @@ export function OrderPage(): JSX.Element {
               currency={money.currency}
               records={paymentRecords(workspace.invoice)}
               busy={busy}
+              canPay={open && access.can('recordPayment')}
+              canVoid={open && access.can('voidPayment')}
               onPay={(method, amount, reference) =>
                 run(() => recordPayment(medplum, workspace.invoice!, { method, amount, reference }))
               }
@@ -165,9 +175,11 @@ export function OrderPage(): JSX.Element {
           <section>
             <Group justify="space-between" mb="xs">
               <Text fw={600}>Specimens</Text>
-              <Button variant="default" loading={busy} onClick={() => run(() => collectSpecimens(medplum, workspace, actor))}>
-                Collect remaining
-              </Button>
+              {open && access.can('collectSpecimen') && (
+                <Button variant="default" loading={busy} onClick={() => run(() => collectSpecimens(medplum, workspace, actor))}>
+                  Collect remaining
+                </Button>
+              )}
             </Group>
             <Text size="sm" c="dimmed" mb="sm">
               Each specimen type gets its own accession. Receive it, then accept it or reject it with a reason.
@@ -190,12 +202,12 @@ export function OrderPage(): JSX.Element {
                       />
                     )}
                     <Group>
-                      {status === 'collected' && (
+                      {open && status === 'collected' && access.can('receiveSpecimen') && (
                         <Button loading={busy} onClick={() => run(() => changeSpecimen(medplum, workspace, specimen.id!, 'received'))}>
                           Mark received
                         </Button>
                       )}
-                      {status === 'received' && (
+                      {open && status === 'received' && access.can('receiveSpecimen') && (
                         <>
                           <Button loading={busy} onClick={() => run(() => changeSpecimen(medplum, workspace, specimen.id!, 'accepted'))}>
                             Accept
@@ -203,17 +215,17 @@ export function OrderPage(): JSX.Element {
                           <RejectButton busy={busy} onReject={(reason) => run(() => changeSpecimen(medplum, workspace, specimen.id!, 'rejected', reason))} />
                         </>
                       )}
-                      {status === 'accepted' && (
+                      {open && status === 'accepted' && access.can('processSpecimen') && (
                         <Button variant="default" loading={busy} onClick={() => run(() => changeSpecimen(medplum, workspace, specimen.id!, 'processing'))}>
                           Start processing
                         </Button>
                       )}
-                      {status === 'processing' && (
+                      {open && status === 'processing' && access.can('processSpecimen') && (
                         <Button variant="default" loading={busy} onClick={() => run(() => changeSpecimen(medplum, workspace, specimen.id!, 'stored'))}>
                           Store
                         </Button>
                       )}
-                      {status === 'stored' && (
+                      {open && status === 'stored' && access.can('processSpecimen') && (
                         <Button
                           variant="default"
                           loading={busy}
@@ -245,6 +257,9 @@ export function OrderPage(): JSX.Element {
                   test={test}
                   workspace={workspace}
                   busy={busy}
+                  open={open}
+                  canEnter={access.can('enterResult')}
+                  canVerify={access.can('verifyResult')}
                   onSave={(draft, reason) => run(() => saveResult(medplum, workspace, test, draft, actor, reason))}
                   onSubmit={() => run(() => submitResult(medplum, workspace, test))}
                   onVerify={() => run(() => verifyResult(medplum, workspace, test, actor))}
@@ -256,6 +271,8 @@ export function OrderPage(): JSX.Element {
           <ReleaseSection
             workspace={workspace}
             busy={busy}
+            open={open}
+            canRelease={access.can('releaseReport')}
             onRelease={(reason) =>
               run(() => releaseOrderReport(medplum, workspace, actor, actor?.display ?? 'Laboratory staff', facility ?? { name: 'Laboratory', phone: '', street: '', city: '', currency: money.currency }, reason))
             }
@@ -273,6 +290,8 @@ function PaymentSection({
   currency,
   records,
   busy,
+  canPay,
+  canVoid,
   onPay,
   onVoid,
 }: {
@@ -282,6 +301,8 @@ function PaymentSection({
   currency: string;
   records: ReturnType<typeof paymentRecords>;
   busy: boolean;
+  canPay: boolean;
+  canVoid: boolean;
   onPay: (method: string, amount: number, reference: string) => void;
   onVoid: (paymentId: string, reason: string) => void;
 }): JSX.Element {
@@ -303,7 +324,7 @@ function PaymentSection({
               {record.reference ? ` · ${record.reference}` : ''}
               {record.voided ? ` · Voided (${record.voidReason ?? ''})` : ''}
             </Text>
-            {!record.voided && (
+            {!record.voided && canVoid && (
               <Button
                 size="xs"
                 variant="default"
@@ -321,7 +342,7 @@ function PaymentSection({
           </Group>
         ))}
       </Stack>
-      {balance > 0 && (
+      {balance > 0 && canPay && (
         <Group align="flex-end">
           <Select
             label="Method"
@@ -360,6 +381,9 @@ function ResultEditor({
   test,
   workspace,
   busy,
+  open,
+  canEnter,
+  canVerify,
   onSave,
   onSubmit,
   onVerify,
@@ -367,6 +391,9 @@ function ResultEditor({
   test: ServiceRequest;
   workspace: OrderWorkspace;
   busy: boolean;
+  open: boolean;
+  canEnter: boolean;
+  canVerify: boolean;
   onSave: (draft: { value: string; flag: ResultFlag; comment: string }, reason?: string) => void;
   onSubmit: () => void;
   onVerify: () => void;
@@ -385,7 +412,7 @@ function ResultEditor({
       <Text fw={600}>
         {test.code?.text} · {choiceLabel(TEST_STATES, facts.status)}
       </Text>
-      {!specimen && facts.status !== 'cancelled' && facts.status !== 'verified' && (
+      {open && !specimen && facts.status !== 'cancelled' && (
         <Text size="sm" c="dimmed">
           Accept the specimen before entering this result.
         </Text>
@@ -401,7 +428,7 @@ function ResultEditor({
           Current: {observationValueText(observation)} {facts.unit} · {choiceLabel(RESULT_FLAGS, observationFlag(observation))}
         </Text>
       )}
-      {specimen && facts.status !== 'verified' && (
+      {open && canEnter && specimen && facts.status !== 'cancelled' && (
         <Group align="flex-end">
           <TextInput
             label={facts.resultKind === 'quantitative' ? 'Numeric result' : 'Result'}
@@ -428,12 +455,12 @@ function ResultEditor({
           </Button>
         </Group>
       )}
-      {facts.status === 'result-entered' && (
+      {open && canEnter && facts.status === 'result-entered' && (
         <Button variant="default" loading={busy} onClick={onSubmit}>
           Submit for verification
         </Button>
       )}
-      {facts.status === 'awaiting-verification' && (
+      {open && canVerify && facts.status === 'awaiting-verification' && (
         <Button loading={busy} onClick={onVerify}>
           Verify result
         </Button>
@@ -445,10 +472,14 @@ function ResultEditor({
 function ReleaseSection({
   workspace,
   busy,
+  open,
+  canRelease,
   onRelease,
 }: {
   workspace: OrderWorkspace;
   busy: boolean;
+  open: boolean;
+  canRelease: boolean;
   onRelease: (reason?: string) => void;
 }): JSX.Element {
   const [reason, setReason] = useState('');
@@ -460,14 +491,16 @@ function ReleaseSection({
       <Text fw={600} mb="xs">
         Report
       </Text>
-      {!ready && <Text size="sm">Verify every result before releasing the report.</Text>}
-      {released && (
+      {open && !ready && <Text size="sm">Verify every result before releasing the report.</Text>}
+      {open && canRelease && released && (
         <Textarea label="Amendment reason" value={reason} onChange={(event) => setReason(event.currentTarget.value)} />
       )}
       <Group mt="sm">
-        <Button disabled={!ready} loading={busy} onClick={() => onRelease(reason)}>
-          {released ? 'Amend and release' : 'Release report'}
-        </Button>
+        {open && canRelease && (
+          <Button disabled={!ready} loading={busy} onClick={() => onRelease(reason)}>
+            {released ? 'Amend and release' : 'Release report'}
+          </Button>
+        )}
         {latest?.id && (
           <Button variant="default" component={Link} to={`/lab/reports/${latest.id}`}>
             Open released report

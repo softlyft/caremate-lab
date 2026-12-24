@@ -4,13 +4,15 @@ import type { ServiceRequest } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react';
 import { type JSX, useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { listOrders } from './api';
-import { LabError, LabPage } from './LabPage';
+import { LIST_CAPS, listOrders } from './api';
+import { useLabAccess } from './LabAccess';
+import { LabError, LabPage, ListCap } from './LabPage';
 import { choiceLabel, ORDER_STATES, orderFacts } from './model';
 
 export function OrdersPage(): JSX.Element {
   const medplum = useMedplum();
   const navigate = useNavigate();
+  const access = useLabAccess();
   const [orders, setOrders] = useState<ServiceRequest[]>([]);
   const [error, setError] = useState<string>();
 
@@ -28,9 +30,15 @@ export function OrdersPage(): JSX.Element {
   }, [load]);
 
   return (
-    <LabPage title="Orders" action={<Button onClick={() => void navigate('/lab/orders/new')}>New order</Button>}>
+    <LabPage
+      title="Orders"
+      action={
+        access.can('placeOrder') ? <Button onClick={() => void navigate('/lab/orders/new')}>New order</Button> : undefined
+      }
+    >
       <LabError error={error} />
       <Stack gap="xs">
+        <ListCap count={orders.length} cap={LIST_CAPS.orders} noun="orders" />
         {orders.length === 0 && <Text c="dimmed">No orders yet.</Text>}
         {orders.map((order) => {
           const facts = orderFacts(order);

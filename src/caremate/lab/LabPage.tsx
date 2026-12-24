@@ -1,4 +1,4 @@
-import { Alert, Group, Title } from '@mantine/core';
+import { Alert, Group, Text, Title } from '@mantine/core';
 import { Document, Loading } from '@medplum/react';
 import { type JSX, type ReactNode } from 'react';
 
@@ -30,6 +30,17 @@ export function LabError({ error }: { error?: string }): JSX.Element | null {
     <Alert color="red" mb="md">
       {error}
     </Alert>
+  );
+}
+
+export function ListCap({ count, cap, noun }: { count: number; cap: number; noun: string }): JSX.Element | null {
+  if (count < cap) {
+    return null;
+  }
+  return (
+    <Text size="sm" c="dimmed">
+      Showing the most recent {cap} {noun}.
+    </Text>
   );
 }
 

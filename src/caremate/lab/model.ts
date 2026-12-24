@@ -27,6 +27,7 @@ export const DEPARTMENT_SYSTEM = 'urn:caremate:lab:department';
 export const SPECIMEN_STATUS_SYSTEM = 'urn:caremate:lab:specimen-status';
 export const ORDER_NUMBER_SYSTEM = 'urn:caremate:lab:order-number';
 export const ACCESSION_SYSTEM = 'urn:caremate:lab:accession';
+export const CLIENT_ID_SYSTEM = 'urn:caremate:lab:client-id';
 export const FACILITY_SYSTEM = 'urn:caremate:lab:facility';
 export const REFERRAL_URL = 'urn:caremate:lab:referral-source';
 export const CATALOGUE_URL = 'urn:caremate:lab:catalogue';
@@ -126,8 +127,16 @@ export function departmentCode(name: string): string {
 export function createTrackingNumber(prefix: 'O' | 'A', when = new Date()): string {
   const month = String(when.getMonth() + 1).padStart(2, '0');
   const day = String(when.getDate()).padStart(2, '0');
-  const suffix = Math.random().toString(36).slice(2, 6).toUpperCase();
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  const suffix = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0'))
+    .join('')
+    .toUpperCase();
   return `${prefix}-${when.getFullYear()}${month}${day}-${suffix}`;
+}
+
+export function createClientId(): string {
+  return crypto.randomUUID();
 }
 
 export function priceAmount(value: string): number {
@@ -499,7 +508,10 @@ export function buildOrderRequest(input: {
     code: { text: 'Laboratory order' },
     subject: { reference: `Patient/${input.patient.id}`, display: input.patientName },
     authoredOn: input.authoredOn,
-    identifier: [{ system: ORDER_NUMBER_SYSTEM, value: input.orderNumber }],
+    identifier: [
+      { system: ORDER_NUMBER_SYSTEM, value: input.orderNumber },
+      { system: CLIENT_ID_SYSTEM, value: createClientId() },
+    ],
     note: note ? [{ text: note }] : undefined,
     extension: referral ? [{ url: REFERRAL_URL, valueString: referral }] : undefined,
   };
@@ -767,6 +779,7 @@ export function buildSpecimen(input: {
     identifier: [
       { system: ACCESSION_SYSTEM, value: input.accession },
       { system: SPECIMEN_STATUS_SYSTEM, value: 'collected' },
+      { system: CLIENT_ID_SYSTEM, value: createClientId() },
     ],
     type: input.specimenType ? { text: input.specimenType } : undefined,
     subject: input.patient,

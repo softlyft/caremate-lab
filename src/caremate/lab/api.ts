@@ -1,6 +1,7 @@
-import { formatHumanName, type MedplumClient } from '@medplum/core';
+import { formatHumanName, normalizeErrorString, type MedplumClient } from '@medplum/core';
 import type {
   ActivityDefinition,
+  Bundle,
   ChargeItem,
   DiagnosticReport,
   Invoice,
@@ -14,8 +15,10 @@ import type {
   Specimen,
 } from '@medplum/fhirtypes';
 import { draftFromPatient, validateOnboarding, withPatientDetails, type OnboardingDraft } from '../onboarding/patientDraft';
+import { findLabWorkflowBot } from './accessApi';
 import {
   ACCESSION_SYSTEM,
+  CLIENT_ID_SYSTEM,
   CURRENCY_URL,
   DEFAULT_CURRENCY,
   FACILITY_SYSTEM,
@@ -124,7 +127,7 @@ function facilityFrom(organization: Organization | undefined): FacilityProfile {
 }
 
 export async function loadCatalogue(medplum: MedplumClient): Promise<CatalogueDraft[]> {
-  const items = await medplum.searchResources('ActivityDefinition', { _count: '200', _sort: 'title' });
+  const items = await medplum.searchResources('ActivityDefinition', { _count: String(LIST_CAPS.catalogue), _sort: 'title' });
   return items.filter((item) => identifierValue(item.identifier, TEST_CODE_SYSTEM)).map(catalogueFromResource);
 }
 
@@ -162,10 +165,19 @@ export async function updatePatient(medplum: MedplumClient, patient: Patient, dr
   return medplum.updateResource(withPatientDetails(patient, draft));
 }
 
+export const LIST_CAPS = {
+  orders: 100,
+  specimens: 100,
+  work: 200,
+  reports: 100,
+  invoices: 100,
+  catalogue: 500,
+} as const;
+
 export async function listOrders(medplum: MedplumClient): Promise<ServiceRequest[]> {
   return medplum.searchResources('ServiceRequest', {
     category: `${LAB_ROLE_SYSTEM}|order`,
-    _count: '50',
+    _count: String(LIST_CAPS.orders),
     _sort: '-authored',
   });
 }
@@ -202,10 +214,15 @@ export async function placeOrder(
   if (work.tests.length === 0) {
     throw new Error('Choose at least one test.');
   }
-  const orderNumber = await uniqueNumber(medplum, 'O');
   const authoredOn = new Date().toISOString();
-  const order = await medplum.createResource(
-    buildOrderRequest({
+  const patientRef: Reference<Patient> = {
+    reference: `Patient/${input.patient.id}`,
+    display: patientName(input.patient),
+  };
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const orderNumber = await uniqueNumber(medplum, 'O');
+    const orderUrl = `urn:uuid:${crypto.randomUUID()}`;
+    const order = buildOrderRequest({
       patient: input.patient,
       patientName: patientName(input.patient),
       source: input.source,
@@ -214,34 +231,66 @@ export async function placeOrder(
       priority: input.priority,
       orderNumber,
       authoredOn,
-    })
-  );
-  const patientRef: Reference<Patient> = {
-    reference: `Patient/${input.patient.id}`,
-    display: patientName(input.patient),
-  };
-  const orderRef: Reference<ServiceRequest> = { reference: `ServiceRequest/${order.id}` };
-  for (const test of work.tests) {
-    await medplum.createResource(
+    });
+    const orderRef: Reference<ServiceRequest> = { reference: orderUrl };
+    const tests = work.tests.map((test) =>
       buildTestRequest({ order: orderRef, patient: patientRef, test, orderNumber, authoredOn })
     );
-  }
-  const charges: Reference<ChargeItem>[] = [];
-  for (const line of work.lines) {
-    const charge = await medplum.createResource(buildChargeItem({ line, patient: patientRef, orderNumber }));
-    charges.push({ reference: `ChargeItem/${charge.id}` });
-  }
-  await medplum.createResource(
-    buildInvoice({
+    const chargeUrls = work.lines.map(() => `urn:uuid:${crypto.randomUUID()}`);
+    const charges = work.lines.map((line) => buildChargeItem({ line, patient: patientRef, orderNumber }));
+    const invoice = buildInvoice({
       lines: work.lines,
-      charges,
+      charges: chargeUrls.map((reference) => ({ reference })),
       patient: patientRef,
       orderNumber,
       currency: input.currency || DEFAULT_CURRENCY,
       date: authoredOn,
-    })
-  );
-  return order;
+    });
+    const bundle: Bundle = {
+      resourceType: 'Bundle',
+      type: 'transaction',
+      entry: [
+        { fullUrl: orderUrl, resource: order, request: { method: 'POST', url: 'ServiceRequest' } },
+        ...tests.map((resource) => ({
+          fullUrl: `urn:uuid:${crypto.randomUUID()}`,
+          resource,
+          request: { method: 'POST' as const, url: 'ServiceRequest' },
+        })),
+        ...charges.map((resource, index) => ({
+          fullUrl: chargeUrls[index],
+          resource,
+          request: { method: 'POST' as const, url: 'ChargeItem' },
+        })),
+        {
+          fullUrl: `urn:uuid:${crypto.randomUUID()}`,
+          resource: invoice,
+          request: { method: 'POST', url: 'Invoice' },
+        },
+      ],
+    };
+    let result: Bundle;
+    try {
+      result = await medplum.executeBatch(bundle);
+    } catch (error) {
+      const message = normalizeErrorString(error);
+      if (message.toLowerCase().includes('transaction')) {
+        throw new Error('A super administrator must enable transaction bundles on this laboratory project.');
+      }
+      throw error;
+    }
+    const created = result.entry?.[0]?.resource;
+    if (created?.resourceType === 'ServiceRequest' && created.id) {
+      const duplicates = await medplum.searchResources('ServiceRequest', {
+        identifier: `${ORDER_NUMBER_SYSTEM}|${orderNumber}`,
+        _count: '2',
+      });
+      if (duplicates.length > 1) {
+        throw new Error('The order number was already used. Place the order again.');
+      }
+      return created;
+    }
+  }
+  throw new Error('Could not place the order. Try again.');
 }
 
 export async function loadOrder(medplum: MedplumClient, id: string): Promise<OrderWorkspace> {
@@ -259,7 +308,7 @@ export async function loadOrder(medplum: MedplumClient, id: string): Promise<Ord
     await Promise.all(
       tests.map((test) =>
         test.id
-          ? medplum.searchResources('Observation', { 'based-on': `ServiceRequest/${test.id}`, _count: '3' })
+          ? medplum.searchResources('Observation', { 'based-on': `ServiceRequest/${test.id}`, _count: '20', _sort: '-_lastUpdated' })
           : Promise.resolve([])
       )
     )
@@ -305,7 +354,14 @@ export async function recordPayment(
   if (!payment.method) {
     throw new Error('Choose how the payment was received.');
   }
-  return medplum.updateResource(applyPayment(invoice, payment));
+  await assertInvoiceOrderOpen(medplum, invoice);
+  return updateInvoice(medplum, invoice, (current) => {
+    const error = paymentError(invoiceBalance(current), input.amount);
+    if (error) {
+      throw new Error(error);
+    }
+    return applyPayment(current, { ...payment, amount: input.amount });
+  });
 }
 
 export async function voidInvoicePayment(
@@ -317,7 +373,8 @@ export async function voidInvoicePayment(
   if (!reason.trim()) {
     throw new Error('Enter a reason for voiding the payment.');
   }
-  return medplum.updateResource(voidPayment(invoice, paymentId, reason.trim()));
+  await assertInvoiceOrderOpen(medplum, invoice);
+  return updateInvoice(medplum, invoice, (current) => voidPayment(current, paymentId, reason.trim()));
 }
 
 export async function collectSpecimens(
@@ -325,6 +382,7 @@ export async function collectSpecimens(
   workspace: OrderWorkspace,
   collector?: Reference<Practitioner | PractitionerRole>
 ): Promise<void> {
+  assertOrderOpen(workspace);
   const covered = new Set(
     workspace.specimens.filter((specimen) => specimenState(specimen) !== 'rejected').flatMap(specimenTestIds)
   );
@@ -340,22 +398,35 @@ export async function collectSpecimens(
   }
   const created: Specimen[] = [];
   const collectedAt = new Date().toISOString();
+  const drafts: Specimen[] = [];
   for (const group of groups.values()) {
     const facts = testFacts(group[0]);
-    created.push(
-      await medplum.createResource(
-        buildSpecimen({
-          patient: asPatient(workspace.order.subject),
-          tests: group,
-          accession: await uniqueNumber(medplum, 'A'),
-          specimenType: facts.specimenType,
-          container: facts.container,
-          collectedAt,
-          collector,
-        })
-      )
+    drafts.push(
+      buildSpecimen({
+        patient: asPatient(workspace.order.subject),
+        tests: group,
+        accession: await uniqueNumber(medplum, 'A'),
+        specimenType: facts.specimenType,
+        container: facts.container,
+        collectedAt,
+        collector,
+      })
     );
   }
+  const bot = await findLabWorkflowBot(medplum);
+  if (bot?.id && workspace.order.id) {
+    const result = (await medplum.executeBot(bot.id, {
+      action: 'collectSpecimens',
+      orderId: workspace.order.id,
+      specimens: drafts,
+    })) as { specimens?: Specimen[] };
+    created.push(...(result.specimens ?? []));
+  } else {
+    for (const draft of drafts) {
+      created.push(await createSpecimenIfFree(medplum, draft));
+    }
+  }
+  invalidateLabSearches(medplum);
   await syncOrder(medplum, workspace.order, workspace.tests, [...workspace.specimens, ...created]);
 }
 
@@ -366,6 +437,7 @@ export async function changeSpecimen(
   status: SpecimenState,
   reason?: string
 ): Promise<void> {
+  assertOrderOpen(workspace);
   if ((status === 'rejected' || status === 'disposed') && !reason?.trim()) {
     throw new Error(status === 'rejected' ? 'Enter the reason for rejection.' : 'Enter a note for disposal.');
   }
@@ -390,10 +462,14 @@ export async function saveResult(
   author?: Reference<Practitioner | PractitionerRole>,
   correctionReason?: string
 ): Promise<void> {
+  assertOrderOpen(workspace);
   if (!test.id) {
     throw new Error('This test cannot be updated.');
   }
   const facts = testFacts(test);
+  if (facts.status === 'cancelled') {
+    throw new Error('This test is cancelled.');
+  }
   const value = draft.value.trim();
   if (!value) {
     throw new Error('Enter the result.');
@@ -420,6 +496,17 @@ export async function saveResult(
     previous,
     correctionReason: locked ? correctionReason : undefined,
   });
+  const bot = await findLabWorkflowBot(medplum);
+  if (bot?.id && workspace.order.id && !previous?.id) {
+    await medplum.executeBot(bot.id, {
+      action: 'saveResult',
+      orderId: workspace.order.id,
+      testId: test.id,
+      observation,
+    });
+    invalidateLabSearches(medplum);
+    return;
+  }
   const saved = previous?.id ? await medplum.updateResource({ ...observation, id: previous.id }) : await medplum.createResource(observation);
   const updatedTest = await medplum.updateResource(withTestStatus(test, 'result-entered'));
   await syncOrder(
@@ -432,6 +519,7 @@ export async function saveResult(
 }
 
 export async function submitResult(medplum: MedplumClient, workspace: OrderWorkspace, test: ServiceRequest): Promise<void> {
+  assertOrderOpen(workspace);
   if (testFacts(test).status !== 'result-entered') {
     throw new Error('Enter the result before submitting it.');
   }
@@ -450,6 +538,7 @@ export async function verifyResult(
   test: ServiceRequest,
   verifier?: Reference<Practitioner | PractitionerRole>
 ): Promise<void> {
+  assertOrderOpen(workspace);
   if (!test.id || testFacts(test).status !== 'awaiting-verification') {
     throw new Error('Submit the result for verification first.');
   }
@@ -475,6 +564,7 @@ export async function releaseOrderReport(
   facility: FacilityProfile,
   reason?: string
 ): Promise<DiagnosticReport> {
+  assertOrderOpen(workspace);
   const live = workspace.tests.filter((test) => testFacts(test).status !== 'cancelled');
   if (live.length === 0 || live.some((test) => testFacts(test).status !== 'verified')) {
     throw new Error('Verify every result before releasing the report.');
@@ -524,6 +614,17 @@ export async function releaseOrderReport(
     ),
     reason: current ? reason : undefined,
   });
+  const bot = await findLabWorkflowBot(medplum);
+  if (bot?.id && workspace.order.id) {
+    const released = (await medplum.executeBot(bot.id, {
+      action: 'releaseReport',
+      orderId: workspace.order.id,
+      reportId: current?.id,
+      report,
+    })) as DiagnosticReport;
+    invalidateLabSearches(medplum);
+    return released;
+  }
   return current?.id ? medplum.updateResource({ ...report, id: current.id }) : medplum.createResource(report);
 }
 
@@ -540,13 +641,13 @@ export async function cancelOrder(medplum: MedplumClient, workspace: OrderWorksp
 }
 
 export async function listSpecimens(medplum: MedplumClient): Promise<Specimen[]> {
-  return medplum.searchResources('Specimen', { _count: '50', _sort: '-_lastUpdated' });
+  return medplum.searchResources('Specimen', { _count: String(LIST_CAPS.specimens), _sort: '-_lastUpdated' });
 }
 
 export async function listWork(medplum: MedplumClient): Promise<ServiceRequest[]> {
   const tests = await medplum.searchResources('ServiceRequest', {
     category: `${LAB_ROLE_SYSTEM}|test`,
-    _count: '100',
+    _count: String(LIST_CAPS.work),
     _sort: '-authored',
   });
   return tests.filter((test) => {
@@ -558,18 +659,18 @@ export async function listWork(medplum: MedplumClient): Promise<ServiceRequest[]
 export async function listVerification(medplum: MedplumClient): Promise<ServiceRequest[]> {
   return medplum.searchResources('ServiceRequest', {
     category: `${LAB_ROLE_SYSTEM}|test`,
-    _count: '100',
+    _count: String(LIST_CAPS.work),
     _sort: '-authored',
   }).then((tests) => tests.filter((test) => testFacts(test).status === 'awaiting-verification'));
 }
 
 export async function listReports(medplum: MedplumClient): Promise<DiagnosticReport[]> {
-  const reports = await medplum.searchResources('DiagnosticReport', { _count: '40', _sort: '-issued' });
+  const reports = await medplum.searchResources('DiagnosticReport', { _count: String(LIST_CAPS.reports), _sort: '-issued' });
   return reports.filter((report) => report.code?.text === 'Laboratory report');
 }
 
 export async function listInvoices(medplum: MedplumClient): Promise<Invoice[]> {
-  return medplum.searchResources('Invoice', { _count: '40', _sort: '-date' });
+  return medplum.searchResources('Invoice', { _count: String(LIST_CAPS.invoices), _sort: '-date' });
 }
 
 export interface LabSnapshot {
@@ -656,10 +757,14 @@ export function acceptedSpecimen(specimens: Specimen[], testId: string): Specime
 }
 
 function observationFor(observations: Observation[], testId: string): Observation | undefined {
-  return observations.find(
+  const matches = observations.filter(
     (observation) =>
       observation.status !== 'cancelled' &&
       observation.basedOn?.some((item) => item.reference === `ServiceRequest/${testId}`)
+  );
+  return (
+    matches.find((observation) => observation.status === 'final' || observation.status === 'corrected' || observation.status === 'amended') ??
+    matches[0]
   );
 }
 
@@ -680,6 +785,77 @@ async function syncOrder(
     return;
   }
   await medplum.updateResource(withOrderStatus(order, status));
+}
+
+function invalidateLabSearches(medplum: MedplumClient): void {
+  medplum.invalidateSearches('Observation');
+  medplum.invalidateSearches('Specimen');
+  medplum.invalidateSearches('ServiceRequest');
+  medplum.invalidateSearches('DiagnosticReport');
+  medplum.invalidateSearches('Invoice');
+}
+
+function assertOrderOpen(workspace: OrderWorkspace): void {
+  if (orderFacts(workspace.order).status === 'cancelled') {
+    throw new Error('This order is cancelled.');
+  }
+}
+
+async function assertInvoiceOrderOpen(medplum: MedplumClient, invoice: Invoice): Promise<void> {
+  const number = identifierValue(invoice.identifier, ORDER_NUMBER_SYSTEM);
+  if (!number) {
+    return;
+  }
+  const orders = await medplum.searchResources('ServiceRequest', {
+    identifier: `${ORDER_NUMBER_SYSTEM}|${number}`,
+    category: `${LAB_ROLE_SYSTEM}|order`,
+    _count: '1',
+  });
+  if (orders[0] && orderFacts(orders[0]).status === 'cancelled') {
+    throw new Error('This order is cancelled.');
+  }
+}
+
+async function updateInvoice(
+  medplum: MedplumClient,
+  invoice: Invoice,
+  mutate: (current: Invoice) => Invoice
+): Promise<Invoice> {
+  if (!invoice.id) {
+    throw new Error('The invoice cannot be updated.');
+  }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const current = await medplum.readResource('Invoice', invoice.id);
+    const next = mutate(current);
+    try {
+      return await medplum.updateResource(next, {
+        headers: current.meta?.versionId ? { 'If-Match': `W/"${current.meta.versionId}"` } : undefined,
+      });
+    } catch (error) {
+      if (attempt === 2 || !isConflict(error)) {
+        throw error;
+      }
+    }
+  }
+  throw new Error('The invoice changed. Reload and try again.');
+}
+
+function isConflict(error: unknown): boolean {
+  const text = normalizeErrorString(error).toLowerCase();
+  return text.includes('precondition') || text.includes('if-match') || text.includes('conflict') || text.includes('version');
+}
+
+async function createSpecimenIfFree(medplum: MedplumClient, specimen: Specimen): Promise<Specimen> {
+  const accession = specimen.accessionIdentifier?.value;
+  const clientId = identifierValue(specimen.identifier, CLIENT_ID_SYSTEM);
+  if (!accession || !clientId) {
+    throw new Error('The specimen is missing an accession.');
+  }
+  const saved = await medplum.createResourceIfNoneExist(specimen, `identifier=${ACCESSION_SYSTEM}|${accession}`);
+  if (identifierValue(saved.identifier, CLIENT_ID_SYSTEM) === clientId) {
+    return saved;
+  }
+  throw new Error('Could not assign a unique accession. Try again.');
 }
 
 async function uniqueNumber(medplum: MedplumClient, prefix: 'O' | 'A'): Promise<string> {

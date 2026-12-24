@@ -23,6 +23,7 @@ import { CareMateLogo } from './caremate/brand/CareMateLogo';
 import { CataloguePage } from './caremate/lab/CataloguePage';
 import { DashboardPage } from './caremate/lab/DashboardPage';
 import { FacilityPage } from './caremate/lab/FacilityPage';
+import { LabAccessProvider, RequireLab, useLabAccess } from './caremate/lab/LabAccess';
 import { NewOrderPage } from './caremate/lab/NewOrderPage';
 import { OrderPage } from './caremate/lab/OrderPage';
 import { OrdersPage } from './caremate/lab/OrdersPage';
@@ -38,27 +39,45 @@ import { SignInPage } from './pages/SignInPage';
 export function App(): JSX.Element | null {
   const medplum = useMedplum();
   const profile = useMedplumProfile();
-  const location = useLocation();
-  const [searchParams] = useSearchParams();
-
-  const spotlightActions: SpotlightLinkAction[] = [
-    {
-      id: 'action-register-patient',
-      href: '/onboarding',
-      label: 'Register patient',
-      leftSection: <IconUserPlus size={16} color="var(--mantine-color-dimmed)" />,
-    },
-    {
-      id: 'action-new-order',
-      href: '/lab/orders/new',
-      label: 'New order',
-      leftSection: <IconClipboardList size={16} color="var(--mantine-color-dimmed)" />,
-    },
-  ];
 
   if (medplum.isLoading()) {
     return null;
   }
+
+  return (
+    <LabAccessProvider>
+      <LabShell profileReady={Boolean(profile)} />
+    </LabAccessProvider>
+  );
+}
+
+function LabShell({ profileReady }: { profileReady: boolean }): JSX.Element {
+  const access = useLabAccess();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+
+  const spotlightActions: SpotlightLinkAction[] = [
+    ...(access.can('registerPatient')
+      ? [
+          {
+            id: 'action-register-patient',
+            href: '/onboarding',
+            label: 'Register patient',
+            leftSection: <IconUserPlus size={16} color="var(--mantine-color-dimmed)" />,
+          },
+        ]
+      : []),
+    ...(access.can('placeOrder')
+      ? [
+          {
+            id: 'action-new-order',
+            href: '/lab/orders/new',
+            label: 'New order',
+            leftSection: <IconClipboardList size={16} color="var(--mantine-color-dimmed)" />,
+          },
+        ]
+      : []),
+  ];
 
   return (
     <AppShell
@@ -68,7 +87,7 @@ export function App(): JSX.Element | null {
       layoutVersion="v2"
       showLayoutVersionToggle={false}
       menus={
-        profile
+        profileReady
           ? [
               {
                 links: [
@@ -79,16 +98,20 @@ export function App(): JSX.Element | null {
                   { icon: <IconListCheck />, label: 'Worklists', href: '/lab/worklists' },
                   { icon: <IconMicroscope />, label: 'Results', href: '/lab/results' },
                   { icon: <IconReportMedical />, label: 'Reports', href: '/lab/reports' },
-                  { icon: <IconCash />, label: 'Payments', href: '/lab/payments' },
+                  ...(access.can('viewPayments') ? [{ icon: <IconCash />, label: 'Payments', href: '/lab/payments' }] : []),
                 ],
               },
               {
                 title: 'Setup',
                 links: [
-                  { icon: <IconUserPlus />, label: 'Register patient', href: '/onboarding' },
-                  { icon: <IconFlask />, label: 'New order', href: '/lab/orders/new' },
+                  ...(access.can('registerPatient')
+                    ? [{ icon: <IconUserPlus />, label: 'Register patient', href: '/onboarding' }]
+                    : []),
+                  ...(access.can('placeOrder') ? [{ icon: <IconFlask />, label: 'New order', href: '/lab/orders/new' }] : []),
                   { icon: <IconLibrary />, label: 'Catalogue', href: '/lab/catalogue' },
-                  { icon: <IconSettings />, label: 'Administration', href: '/lab/admin' },
+                  ...(access.can('editFacility') || access.can('assignRoles')
+                    ? [{ icon: <IconSettings />, label: 'Administration', href: '/lab/admin' }]
+                    : []),
                 ],
               },
             ]
@@ -100,26 +123,54 @@ export function App(): JSX.Element | null {
     >
       <Suspense fallback={<Loading />}>
         <Routes>
-          {profile ? (
+          {profileReady ? (
             <>
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/getstarted" element={<Navigate to="/dashboard" replace />} />
-              <Route path="/onboarding" element={<OnboardingPage />} />
+              <Route
+                path="/onboarding"
+                element={
+                  <RequireLab action="registerPatient">
+                    <OnboardingPage />
+                  </RequireLab>
+                }
+              />
               <Route path="/Patient/new" element={<Navigate to="/onboarding" replace />} />
               <Route path="/Patient" element={<PatientsPage />} />
               <Route path="/Patient/:patientId" element={<PatientProfilePage />} />
               <Route path="/lab/orders" element={<OrdersPage />} />
-              <Route path="/lab/orders/new" element={<NewOrderPage />} />
+              <Route
+                path="/lab/orders/new"
+                element={
+                  <RequireLab action="placeOrder">
+                    <NewOrderPage />
+                  </RequireLab>
+                }
+              />
               <Route path="/lab/orders/:orderId" element={<OrderPage />} />
               <Route path="/lab/specimens" element={<SpecimensPage />} />
               <Route path="/lab/worklists" element={<WorklistsPage />} />
               <Route path="/lab/results" element={<ResultsPage />} />
               <Route path="/lab/reports" element={<ReportsPage />} />
               <Route path="/lab/reports/:reportId" element={<ReportPage />} />
-              <Route path="/lab/payments" element={<PaymentsPage />} />
+              <Route
+                path="/lab/payments"
+                element={
+                  <RequireLab action="viewPayments">
+                    <PaymentsPage />
+                  </RequireLab>
+                }
+              />
               <Route path="/lab/catalogue" element={<CataloguePage />} />
-              <Route path="/lab/admin" element={<FacilityPage />} />
+              <Route
+                path="/lab/admin"
+                element={
+                  <RequireLab action="editFacility">
+                    <FacilityPage />
+                  </RequireLab>
+                }
+              />
               <Route path="/signin" element={<SignInPage />} />
               <Route path="/register" element={<RegisterPage />} />
               <Route path="*" element={<Navigate to="/dashboard" replace />} />

@@ -3,11 +3,13 @@ import { normalizeErrorString } from '@medplum/core';
 import { useMedplum } from '@medplum/react';
 import { type JSX, useCallback, useEffect, useState } from 'react';
 import { loadCatalogue, loadFacility, saveCatalogueItem } from './api';
+import { useLabAccess } from './LabAccess';
 import { LabError, LabPage } from './LabPage';
 import { emptyCatalogueDraft, formatMoney, priceAmount, type CatalogueDraft } from './model';
 
 export function CataloguePage(): JSX.Element {
   const medplum = useMedplum();
+  const access = useLabAccess();
   const [items, setItems] = useState<CatalogueDraft[]>([]);
   const [draft, setDraft] = useState<CatalogueDraft>(emptyCatalogueDraft);
   const [currency, setCurrency] = useState('NGN');
@@ -52,9 +54,11 @@ export function CataloguePage(): JSX.Element {
               </span>
             </Button>
           ))}
-          <Button variant="default" onClick={() => setDraft(emptyCatalogueDraft)}>
-            New test or panel
-          </Button>
+          {access.can('editCatalogue') && (
+            <Button variant="default" onClick={() => setDraft(emptyCatalogueDraft)}>
+              New test or panel
+            </Button>
+          )}
         </Stack>
         <form
           onSubmit={(event) => {
@@ -180,11 +184,13 @@ export function CataloguePage(): JSX.Element {
               checked={draft.active}
               onChange={(event) => setDraft({ ...draft, active: event.currentTarget.checked })}
             />
-            <Group justify="flex-end">
-              <Button type="submit" loading={saving}>
-                Save catalogue item
-              </Button>
-            </Group>
+            {access.can('editCatalogue') && (
+              <Group justify="flex-end">
+                <Button type="submit" loading={saving}>
+                  Save catalogue item
+                </Button>
+              </Group>
+            )}
           </Stack>
         </form>
       </Group>
