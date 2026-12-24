@@ -6,11 +6,13 @@ import { IconUserPlus } from '@tabler/icons-react';
 import { type JSX, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { patientName, searchPatients } from './api';
+import { useLabAccess } from './LabAccess';
 import { LabError, LabPage } from './LabPage';
 
 export function PatientsPage(): JSX.Element {
   const medplum = useMedplum();
   const navigate = useNavigate();
+  const access = useLabAccess();
   const [query, setQuery] = useState('');
   const [patients, setPatients] = useState<Patient[]>([]);
   const [error, setError] = useState<string>();
@@ -34,9 +36,11 @@ export function PatientsPage(): JSX.Element {
     <LabPage
       title="Patients"
       action={
-        <Button leftSection={<IconUserPlus size={16} />} onClick={() => void navigate('/onboarding')}>
-          Register patient
-        </Button>
+        access.can('registerPatient') ? (
+          <Button leftSection={<IconUserPlus size={16} />} onClick={() => void navigate('/onboarding')}>
+            Register patient
+          </Button>
+        ) : undefined
       }
     >
       <form
