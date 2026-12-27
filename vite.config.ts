@@ -30,6 +30,7 @@ const alias: NonNullable<UserConfig['resolve']>['alias'] = Object.fromEntries(
 
 // https://vitejs.dev/config/
 export default defineConfig({
+  base: process.env.CAREMATE_DESKTOP === '1' ? './' : '/',
   envPrefix: ['MEDPLUM_', 'GOOGLE_', 'RECAPTCHA_'],
   plugins: [react()],
   build: {

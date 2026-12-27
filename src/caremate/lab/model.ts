@@ -124,7 +124,7 @@ export function departmentCode(name: string): string {
   return code || 'general';
 }
 
-export function createTrackingNumber(prefix: 'O' | 'A', when = new Date()): string {
+export function createTrackingNumber(prefix: 'O' | 'A', when = new Date(), deviceCode?: string): string {
   const month = String(when.getMonth() + 1).padStart(2, '0');
   const day = String(when.getDate()).padStart(2, '0');
   const bytes = new Uint8Array(6);
@@ -132,7 +132,8 @@ export function createTrackingNumber(prefix: 'O' | 'A', when = new Date()): stri
   const suffix = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0'))
     .join('')
     .toUpperCase();
-  return `${prefix}-${when.getFullYear()}${month}${day}-${suffix}`;
+  const device = deviceCode?.trim() ? `${deviceCode.trim().toUpperCase()}-` : '';
+  return `${prefix}-${device}${when.getFullYear()}${month}${day}-${suffix}`;
 }
 
 export function createClientId(): string {

@@ -16,6 +16,7 @@ import type {
 } from '@medplum/fhirtypes';
 import { draftFromPatient, validateOnboarding, withPatientDetails, type OnboardingDraft } from '../onboarding/patientDraft';
 import { findLabWorkflowBot } from './accessApi';
+import { desktopDeviceCode, requireDesktopOnline } from './offline/runtime';
 import {
   ACCESSION_SYSTEM,
   CLIENT_ID_SYSTEM,
@@ -111,6 +112,7 @@ export async function saveFacility(medplum: MedplumClient, draft: FacilityProfil
     address: draft.street.trim() || draft.city.trim() ? [{ line: draft.street.trim() ? [draft.street.trim()] : undefined, city: draft.city.trim() || undefined }] : undefined,
     extension: [{ url: CURRENCY_URL, valueCode: currency }],
   };
+  await requireDesktopOnline('Saving the facility');
   const saved = draft.id ? await medplum.updateResource(organization) : await medplum.createResource(organization);
   return facilityFrom(saved);
 }
@@ -140,6 +142,7 @@ export async function saveCatalogueItem(
   if (error) {
     throw new Error(error);
   }
+  await requireDesktopOnline('Editing the catalogue');
   const previous = draft.id ? await medplum.readResource('ActivityDefinition', draft.id) : undefined;
   const resource = catalogueToResource(draft, currency, previous);
   const saved: ActivityDefinition = draft.id
@@ -546,6 +549,7 @@ export async function verifyResult(
   if (!observation?.id) {
     throw new Error('There is no result to verify.');
   }
+  await requireDesktopOnline('Verifying a result');
   await medplum.updateResource(verifyObservation(observation, verifier, new Date().toISOString()));
   const updated = await medplum.updateResource(withTestStatus(test, 'verified'));
   await syncOrder(
@@ -565,6 +569,7 @@ export async function releaseOrderReport(
   reason?: string
 ): Promise<DiagnosticReport> {
   assertOrderOpen(workspace);
+  await requireDesktopOnline('Releasing a report');
   const live = workspace.tests.filter((test) => testFacts(test).status !== 'cancelled');
   if (live.length === 0 || live.some((test) => testFacts(test).status !== 'verified')) {
     throw new Error('Verify every result before releasing the report.');
@@ -862,7 +867,7 @@ async function uniqueNumber(medplum: MedplumClient, prefix: 'O' | 'A'): Promise<
   const resourceType = prefix === 'O' ? 'ServiceRequest' : 'Specimen';
   const system = prefix === 'O' ? ORDER_NUMBER_SYSTEM : ACCESSION_SYSTEM;
   for (let attempt = 0; attempt < 5; attempt++) {
-    const value = createTrackingNumber(prefix);
+    const value = createTrackingNumber(prefix, new Date(), await desktopDeviceCode());
     const existing = await medplum.searchResources(resourceType, { identifier: `${system}|${value}`, _count: '1' });
     if (existing.length === 0) {
       return value;

@@ -3,6 +3,11 @@
   "version": "5.2.18",
   "private": true,
   "type": "module",
+  "main": "desktop/main.cjs",
+  "author": "CareMate",
+  "dependencies": {
+    "sql.js": "1.13.0"
+  },
   "scripts": {
     "build": "tsc && vite build",
     "dev": "vite",
@@ -10,7 +15,67 @@
     "lint:fix": "eslint . --fix",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "desktop:renderer": "tsc && CAREMATE_DESKTOP=1 vite build",
+    "desktop:dev": "CAREMATE_DESKTOP_URL=http://localhost:3003 electron .",
+    "desktop:pack": "node desktop/prepare.cjs && npm run desktop:renderer && electron-builder --mac dmg zip --x64 --arm64 --win zip nsis --x64"
+  },
+  "build": {
+    "appId": "com.getcaremate.laboratory",
+    "productName": "CareMate Laboratory",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "desktop/**",
+      "package.json",
+      "node_modules/sql.js/**"
+    ],
+    "extraResources": [
+      {
+        "from": "node_modules/sql.js/dist/sql-wasm.wasm",
+        "to": "sqljs/sql-wasm.wasm"
+      }
+    ],
+    "asarUnpack": [
+      "desktop/**"
+    ],
+    "mac": {
+      "category": "public.app-category.medical",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ]
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    }
   },
   "prettier": {
     "plugins": [
@@ -47,6 +112,8 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
     "clsx": "2.1.1",
+    "electron": "39.2.7",
+    "electron-builder": "26.0.12",
     "jsqr": "1.4.0",
     "jsdom": "29.1.1",
     "postcss": "8.5.32",
@@ -59,6 +126,7 @@
     "react-router": "8.3.0",
     "recharts": "3.10.1",
     "remark-gfm": "4.0.1",
+    "sql.js": "1.13.0",
     "typescript": "6.0.3",
     "vite": "8.3.8",
     "vitest": "4.1.12"

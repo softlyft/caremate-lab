@@ -21,6 +21,7 @@ import { Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router';
 import { CareMateLogo } from './caremate/brand/CareMateLogo';
 import { CataloguePage } from './caremate/lab/CataloguePage';
+import { DesktopBanner } from './caremate/lab/offline/DesktopBanner';
 import { DashboardPage } from './caremate/lab/DashboardPage';
 import { FacilityPage } from './caremate/lab/FacilityPage';
 import { LabAccessProvider, RequireLab, useLabAccess } from './caremate/lab/LabAccess';
@@ -80,7 +81,9 @@ function LabShell({ profileReady }: { profileReady: boolean }): JSX.Element {
   ];
 
   return (
-    <AppShell
+    <>
+      <DesktopBanner />
+      <AppShell
       logo={<CareMateLogo height={36} />}
       pathname={location.pathname}
       searchParams={searchParams}
@@ -184,6 +187,7 @@ function LabShell({ profileReady }: { profileReady: boolean }): JSX.Element {
           )}
         </Routes>
       </Suspense>
-    </AppShell>
+      </AppShell>
+    </>
   );
 }
