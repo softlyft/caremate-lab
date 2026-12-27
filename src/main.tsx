@@ -11,18 +11,29 @@ import '@medplum/react-scheduling/styles.css';
 import '@medplum/react/styles.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { RouterProvider, createBrowserRouter } from 'react-router';
+import { RouterProvider, createBrowserRouter, createHashRouter } from 'react-router';
 import { App } from './App';
+import { DesktopMedplumClient } from './caremate/lab/offline/client';
 import { caremateTheme } from './caremate/theme/theme';
 
-const medplum = new MedplumClient({
-  onUnauthenticated: () => (window.location.href = '/'),
+const options = {
+  onUnauthenticated: () => (window.location.href = window.caremateDesktop ? '/#/signin' : '/'),
   baseUrl: sessionStorage.getItem('medplum_base_url') || import.meta.env.MEDPLUM_BASE_URL || undefined,
   cacheTime: 60000,
   autoBatchTime: 100,
-});
+};
 
-const router = createBrowserRouter([{ path: '*', element: <App /> }]);
+const medplum = window.caremateDesktop
+  ? new DesktopMedplumClient(options, window.caremateDesktop)
+  : new MedplumClient(options);
+
+if (medplum instanceof DesktopMedplumClient) {
+  medplum.startSync();
+}
+
+const router = window.caremateDesktop
+  ? createHashRouter([{ path: '*', element: <App /> }])
+  : createBrowserRouter([{ path: '*', element: <App /> }]);
 
 const navigate = (path: string): Promise<void> => router.navigate(path);
 

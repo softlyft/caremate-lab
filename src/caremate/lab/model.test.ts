@@ -7,6 +7,7 @@ import {
   catalogueChanged,
   chargeTotal,
   deriveOrderStatus,
+  createTrackingNumber,
   escapeHtml,
   invoiceBalance,
   nextCatalogueVersion,
@@ -151,6 +152,12 @@ describe('laboratory orders', () => {
     expect(order.resourceType).toBe('ServiceRequest');
     expect(order.status).toBe('active');
     expect(JSON.stringify(order)).not.toContain('Encounter');
+  });
+
+  test('includes the desktop device code in tracking numbers', () => {
+    const value = createTrackingNumber('O', new Date('2026-12-25T08:00:00.000Z'), 'k7m2');
+    expect(value.startsWith('O-K7M2-20261225-')).toBe(true);
+    expect(createTrackingNumber('A', new Date('2026-12-25T08:00:00.000Z')).startsWith('A-20261225-')).toBe(true);
   });
 
   test('prints a Code 39 accession with start and stop bars', () => {

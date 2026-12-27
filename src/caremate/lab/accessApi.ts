@@ -11,6 +11,7 @@ import {
   type LabAction,
   type LabRole,
 } from './access';
+import { requireDesktopOnline } from './offline/runtime';
 import { LAB_BOT_SOURCE, LAB_BOT_SYSTEM, LAB_BOT_VALUE } from './workflowBot';
 
 export interface LabAccess {
@@ -39,6 +40,7 @@ export async function findLabWorkflowBot(medplum: MedplumClient): Promise<Bot | 
 }
 
 export async function installLabWorkflowBot(medplum: MedplumClient): Promise<Bot> {
+  await requireDesktopOnline('Installing the workflow bot');
   const project = medplum.getProject();
   if (!project?.features?.includes('bots')) {
     throw new Error('A super administrator must enable bots on this laboratory project before workflow controls can be installed.');
@@ -143,6 +145,7 @@ export async function saveStaffRoles(
   if (unique.length === 0) {
     throw new Error('Choose at least one laboratory role.');
   }
+  await requireDesktopOnline('Assigning laboratory roles');
   await installLabWorkflowBot(medplum);
   if (currentPractitionerId === practitionerId && !unique.includes('administrator')) {
     throw new Error('Keep the laboratory administrator role on your own account.');
